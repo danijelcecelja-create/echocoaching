@@ -4,6 +4,7 @@ const CACHE_KEY = "echoQuestionnaireDraftV2";
 const QUESTIONS_KEY = "echoQuestionnaireQuestionsV2";
 const QUEUE_KEY = "echoQuestionnaireQueueV2";
 const RETRY_BASE_MS = 5000;
+
 const state = {
   questions: [],
   options: [],
@@ -15,6 +16,7 @@ const state = {
   retryTimer: null,
   loading: true
 };
+
 const el = {
   intro: document.getElementById("intro"),
   questionnaire: document.getElementById("questionnaire"),
@@ -41,6 +43,7 @@ const el = {
   edit: document.getElementById("edit-button"),
   introCopy: document.querySelector(".intro-copy")
 };
+
 function readJson(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -48,9 +51,11 @@ function readJson(key, fallback) {
     return fallback;
   }
 }
+
 function writeJson(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
 }
+
 function createId() {
   if (crypto.randomUUID) {
     return crypto.randomUUID();
@@ -60,6 +65,7 @@ function createId() {
     return (character === "x" ? random : (random & 3 | 8)).toString(16);
   });
 }
+
 function saveDraft() {
   writeJson(CACHE_KEY, {
     respondentName: state.respondentName,
@@ -70,6 +76,7 @@ function saveDraft() {
   el.saveStatus.textContent = "Op dit toestel bewaard";
   el.saveIndicator.classList.add("saved");
 }
+
 function loadDraft() {
   const draft = readJson(CACHE_KEY, null);
   if (!draft) {
@@ -82,6 +89,7 @@ function loadDraft() {
   }
   state.currentIndex = Math.max(0, Number(draft.currentIndex) || 0);
 }
+
 function saveCachedQuestions() {
   writeJson(QUESTIONS_KEY, {
     questions: state.questions,
@@ -89,6 +97,7 @@ function saveCachedQuestions() {
     updatedAt: new Date().toISOString()
   });
 }
+
 function validateQuestionData(data) {
   if (!data || data.success !== true || !Array.isArray(data.questions)) {
     throw new Error("Ongeldige vragenlijst ontvangen.");
@@ -135,48 +144,38 @@ function validateQuestionData(data) {
     })
   };
 }
-function jsonpRequest(params) {
-  return new Promise(function(resolve, reject) {
-    const callbackName = "echoJsonp_" + createId().replace(/-/g, "");
-    const script = document.createElement("script");
-    const url = new URL(API_URL);
-    Object.keys(params).forEach(function(key) {
-      url.searchParams.set(key, params[key]);
-    });
-    url.searchParams.set("callback", callbackName);
-    url.searchParams.set("_", String(Date.now()));
-    let finished = false;
-    function cleanup() {
-      delete window[callbackName];
-      script.remove();
-    }
-    window[callbackName] = function(data) {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      resolve(data);
-    };
-    script.onerror = function() {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      reject(new Error("JSONP_REQUEST_FAILED"));
-    };
-    script.src = url.toString();
-    document.head.appendChild(script);
+
+async function apiGet(params) {
+  const url = new URL(API_URL);
+  Object.keys(params).forEach(function(key) {
+    url.searchParams.set(key, params[key]);
   });
+  url.searchParams.set("_", String(Date.now()));
+
+  const response = await fetch(url.toString(), {
+    method: "GET",
+    redirect: "follow"
+  });
+
+  if (!response.ok) {
+    throw new Error("HTTP_" + response.status);
+  }
+
+  return await response.json();
 }
+
 async function fetchQuestions() {
   if (!API_URL || API_URL.includes("PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE")) {
     throw new Error("API_URL_NOT_CONFIGURED");
   }
   const data = validateQuestionData(
-    await jsonpRequest({ action: "questions" })
+    await apiGet({ action: "questions" })
   );
   state.questions = data.questions;
   state.options = data.options;
   saveCachedQuestions();
 }
+
 function loadCachedQuestions() {
   const cached = readJson(QUESTIONS_KEY, null);
   if (!cached || !Array.isArray(cached.questions) || !Array.isArray(cached.options)) {
@@ -195,9 +194,11 @@ function loadCachedQuestions() {
     return false;
   }
 }
+
 function updateQuestionCount() {
   el.count.textContent = state.questions.length + " vragen";
 }
+
 function renderQuestion() {
   if (!state.questions.length) {
     return;
@@ -240,6 +241,7 @@ function renderQuestion() {
   el.validation.textContent = "";
   saveDraft();
 }
+
 function showQuestionnaire() {
   if (!state.questions.length) {
     el.introCopy.textContent = "De vragenlijst is momenteel niet beschikbaar. Controleer je verbinding en probeer opnieuw.";
@@ -251,12 +253,14 @@ function showQuestionnaire() {
   renderQuestion();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
 function startQuestionnaire() {
   const name = el.respondentName.value.trim();
   if (!name) {
     el.respondentName.setCustomValidity("Vul je naam in om te starten.");
     el.respondentName.reportValidity();
     el.respondentName.focus();
+    el.introCopy.textContent = "Vul eerst je naam in om te starten.";
     return;
   }
   el.respondentName.setCustomValidity("");
@@ -264,13 +268,16 @@ function startQuestionnaire() {
   saveDraft();
   showQuestionnaire();
 }
+
 function getQueue() {
   const queue = readJson(QUEUE_KEY, []);
   return Array.isArray(queue) ? queue : [];
 }
+
 function saveQueue(queue) {
   writeJson(QUEUE_KEY, queue);
 }
+
 function createSubmission() {
   const answers = {};
   state.questions.forEach(function(question) {
@@ -289,6 +296,7 @@ function createSubmission() {
     answers: answers
   };
 }
+
 function finishQuestionnaire() {
   const unansweredIndex = state.questions.findIndex(function(question) {
     return !state.options.some(function(option) {
@@ -319,6 +327,7 @@ function finishQuestionnaire() {
   window.scrollTo({ top: 0, behavior: "smooth" });
   processQueue();
 }
+
 async function sendSubmission(item) {
   if (!API_URL || API_URL.includes("PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE")) {
     throw new Error("API_URL_NOT_CONFIGURED");
@@ -338,7 +347,7 @@ async function sendSubmission(item) {
     }
     throw new Error(result && result.error ? result.error : "SERVER_REJECTED");
   } catch (error) {
-    const status = await jsonpRequest({
+    const status = await apiGet({
       action: "status",
       submissionId: item.payload.submissionId
     });
@@ -352,9 +361,11 @@ async function sendSubmission(item) {
     throw error;
   }
 }
+
 function retryDelay(attempts) {
   return RETRY_BASE_MS;
 }
+
 async function processQueue() {
   if (state.sending || !navigator.onLine) {
     return;
@@ -418,10 +429,12 @@ async function processQueue() {
     state.retryTimer = setTimeout(processQueue, delayMs);
   }
 }
+
 function setDeliveryState(status, message) {
   el.deliveryStatus.dataset.state = status;
   el.deliveryText.textContent = message;
 }
+
 function resumeQuestionnaire() {
   if (!state.questions.length) return;
   const firstUnansweredIndex = state.questions.findIndex(function(question) {
@@ -434,6 +447,7 @@ function resumeQuestionnaire() {
   saveDraft();
   renderQuestion();
 }
+
 async function initialize() {
   loadDraft();
   const hasCachedQuestions = loadCachedQuestions();
@@ -445,6 +459,7 @@ async function initialize() {
   }
   try {
     await fetchQuestions();
+    el.start.disabled = false;
     updateQuestionCount();
     if (Object.keys(state.answers).length) {
       el.start.textContent = "Verdergaan met de vragenlijst ↗";
@@ -463,6 +478,7 @@ async function initialize() {
   state.loading = false;
   processQueue();
 }
+
 function openRestartConfirmation() {
   if (el.restartDialog && typeof el.restartDialog.showModal === "function") {
     if (!el.restartDialog.open) {
@@ -477,11 +493,13 @@ function openRestartConfirmation() {
     restartQuestionnaire();
   }
 }
+
 function cancelRestart() {
   if (el.restartDialog && el.restartDialog.open) {
     el.restartDialog.close();
   }
 }
+
 function restartQuestionnaire() {
   localStorage.removeItem("echoQuestionnaireDraftV2");
   localStorage.removeItem("echoQuestionnaireQuestionsV2");
@@ -489,6 +507,7 @@ function restartQuestionnaire() {
   clearTimeout(state.retryTimer);
   location.reload();
 }
+
 el.start.addEventListener("click", startQuestionnaire);
 if (el.restart) {
   el.restart.addEventListener("click", openRestartConfirmation);
@@ -506,11 +525,13 @@ if (el.restartDialog) {
     }
   });
 }
+
 el.respondentName.addEventListener("input", function() {
   el.respondentName.setCustomValidity("");
   state.respondentName = el.respondentName.value;
   saveDraft();
 });
+
 el.previous.addEventListener("click", function() {
   if (state.currentIndex > 0) {
     state.currentIndex--;
@@ -519,6 +540,7 @@ el.previous.addEventListener("click", function() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 });
+
 el.next.addEventListener("click", function() {
   const question = state.questions[state.currentIndex];
   if (!question || !state.options.some(function(option) {
@@ -536,14 +558,17 @@ el.next.addEventListener("click", function() {
   renderQuestion();
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
+
 el.edit.addEventListener("click", function() {
   state.currentIndex = 0;
   showQuestionnaire();
 });
+
 window.addEventListener("online", processQueue);
 document.addEventListener("visibilitychange", function() {
   if (!document.hidden) {
     processQueue();
   }
 });
+
 initialize();
