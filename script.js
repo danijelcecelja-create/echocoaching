@@ -145,23 +145,36 @@ function validateQuestionData(data) {
   };
 }
 
-async function apiGet(params) {
-  const url = new URL(API_URL);
-  Object.keys(params).forEach(function(key) {
-    url.searchParams.set(key, params[key]);
+function jsonpRequest(params) {
+  return new Promise(function(resolve, reject) {
+    const callbackName = "echoJsonp_" + createId().replace(/-/g, "");
+    const script = document.createElement("script");
+    const url = new URL(API_URL);
+    Object.keys(params).forEach(function(key) {
+      url.searchParams.set(key, params[key]);
+    });
+    url.searchParams.set("callback", callbackName);
+    url.searchParams.set("_", String(Date.now()));
+    let finished = false;
+    function cleanup() {
+      delete window[callbackName];
+      script.remove();
+    }
+    window[callbackName] = function(data) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(data);
+    };
+    script.onerror = function() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      reject(new Error("JSONP_REQUEST_FAILED"));
+    };
+    script.src = url.toString();
+    document.head.appendChild(script);
   });
-  url.searchParams.set("_", String(Date.now()));
-
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    redirect: "follow"
-  });
-
-  if (!response.ok) {
-    throw new Error("HTTP_" + response.status);
-  }
-
-  return await response.json();
 }
 
 async function fetchQuestions() {
@@ -169,7 +182,7 @@ async function fetchQuestions() {
     throw new Error("API_URL_NOT_CONFIGURED");
   }
   const data = validateQuestionData(
-    await apiGet({ action: "questions" })
+    await jsonpRequest({ action: "questions" })
   );
   state.questions = data.questions;
   state.options = data.options;
@@ -347,7 +360,7 @@ async function sendSubmission(item) {
     }
     throw new Error(result && result.error ? result.error : "SERVER_REJECTED");
   } catch (error) {
-    const status = await apiGet({
+    const status = await jsonpRequest({
       action: "status",
       submissionId: item.payload.submissionId
     });
